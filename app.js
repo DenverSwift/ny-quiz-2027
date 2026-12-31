@@ -1,109 +1,147 @@
-(() => {
-  const DATA = window.QUIZ_DATA;
+(function () {
+  var DATA = window.QUIZ_DATA;
   if (!DATA) return;
 
-  const MODES = ['films', 'music', 'cartoons'];
-  const MODE_LABELS = { films: 'Фильмы', music: 'Музыка', cartoons: 'Мультики' };
-  const STORAGE_KEY = 'ny_quiz_2027_progress_v2';
-
   /* =========================================================
-     PERSISTENT PROGRESS (silent localStorage resume)
+     ROCK-SOLID TV SCALE (1rem = min(w/100, h/56.25))
+     Runs on load, resize, and after Android TV immersive layout.
      ========================================================= */
-  function loadProgress() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { films: 1, music: 1, cartoons: 1 };
-      const p = JSON.parse(raw);
-      return {
-        films: clamp(Number(p.films) || 1, 1, DATA.movies.length),
-        music: clamp(Number(p.music) || 1, 1, DATA.music.length),
-        cartoons: clamp(Number(p.cartoons) || 1, 1, DATA.cartoons.length),
-      };
-    } catch {
-      return { films: 1, music: 1, cartoons: 1 };
-    }
+  function updateScale() {
+    var w = window.innerWidth || document.documentElement.clientWidth || 1280;
+    var h = window.innerHeight || document.documentElement.clientHeight || 720;
+    if (w < 100 || h < 100) return;
+    var u = Math.min(w / 100, h / 56.25);
+    document.documentElement.style.fontSize = u.toFixed(3) + 'px';
   }
 
-  function saveProgress() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.rounds));
-    } catch {
-      // Ignore storage quota / private mode
-    }
-  }
+  updateScale();
+  window.addEventListener('resize', updateScale);
+  setTimeout(updateScale, 120);
+  setTimeout(updateScale, 450);
+
+  var MODES = ['films', 'music', 'cartoons'];
+  var MODE_LABELS = { films: 'Фильмы', music: 'Музыка', cartoons: 'Мультики' };
+  var STORAGE_KEY = 'ny_quiz_2027_progress_v2';
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
   }
 
   /* =========================================================
-     WEB AUDIO API — TACTILE GAME-STYLE UI SFX
-     (Zero background music, zero jingle bells)
+     PERSISTENT PROGRESS (localStorage + Android SharedPreferences)
      ========================================================= */
-  let audioCtx = null;
+  function loadProgress() {
+    var raw = null;
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.loadProgress === 'function') {
+        raw = window.AndroidBridge.loadProgress();
+      }
+    } catch (e1) {}
+    if (!raw) {
+      try {
+        raw = localStorage.getItem(STORAGE_KEY);
+      } catch (e2) {}
+    }
+    try {
+      if (!raw) return { films: 1, music: 1, cartoons: 1 };
+      var p = JSON.parse(raw);
+      return {
+        films: clamp(Number(p.films) || 1, 1, DATA.movies.length),
+        music: clamp(Number(p.music) || 1, 1, DATA.music.length),
+        cartoons: clamp(Number(p.cartoons) || 1, 1, DATA.cartoons.length),
+      };
+    } catch (e3) {
+      return { films: 1, music: 1, cartoons: 1 };
+    }
+  }
+
+  function saveProgress() {
+    var serialized = JSON.stringify(state.rounds);
+    try {
+      localStorage.setItem(STORAGE_KEY, serialized);
+    } catch (e1) {}
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveProgress === 'function') {
+        window.AndroidBridge.saveProgress(serialized);
+      }
+    } catch (e2) {}
+  }
+
+  /* =========================================================
+     WEB AUDIO API — TACTILE GAME-STYLE UI SFX
+     ========================================================= */
+  var audioCtx = null;
 
   function unlockAudio() {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) audioCtx = new AC();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
+    try {
+      if (!audioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+        var res = audioCtx.resume();
+        if (res && typeof res.catch === 'function') res.catch(function () {});
+      }
+    } catch (e) {}
     return audioCtx;
   }
 
-  function playTone(freq, duration, opts = {}) {
-    const ctx = unlockAudio();
+  function playTone(freq, duration, opts) {
+    opts = opts || {};
+    var ctx = unlockAudio();
     if (!ctx) return;
-    const now = ctx.currentTime + (opts.delay || 0);
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
+    try {
+      var now = ctx.currentTime + (opts.delay || 0);
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      var filter = ctx.createBiquadFilter();
 
-    osc.type = opts.type || 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    if (opts.endFreq) {
-      osc.frequency.exponentialRampToValueAtTime(opts.endFreq, now + duration);
-    }
+      osc.type = opts.type || 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      if (opts.endFreq) {
+        osc.frequency.exponentialRampToValueAtTime(opts.endFreq, now + duration);
+      }
 
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(opts.cutoff || 2200, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(opts.cutoff || 2200, now);
 
-    const vol = opts.gain ?? 0.08;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + (opts.attack || 0.007));
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      var vol = opts.gain !== undefined ? opts.gain : 0.08;
+      var atk = opts.attack !== undefined ? opts.attack : 0.007;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + atk);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (e) {}
   }
 
-  const sfx = {
-    tick(shift = 0) {
+  var sfx = {
+    tick: function (shift) {
+      shift = shift || 0;
       playTone(460 + shift * 28, 0.042, { type: 'triangle', gain: 0.058, cutoff: 1700, attack: 0.003 });
     },
-    confirm() {
+    confirm: function () {
       playTone(587.33, 0.09, { type: 'sine', gain: 0.072, cutoff: 2400 });
       playTone(880.0, 0.14, { type: 'triangle', gain: 0.058, delay: 0.042, cutoff: 2600 });
     },
-    hint() {
+    hint: function () {
       playTone(659.25, 0.13, { type: 'sine', gain: 0.06, cutoff: 2600 });
       playTone(987.77, 0.21, { type: 'sine', gain: 0.055, delay: 0.06, cutoff: 2800 });
     },
-    reveal() {
-      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-      notes.forEach((f, i) => {
-        playTone(f, 0.42, { type: 'sine', gain: 0.044, delay: i * 0.034, cutoff: 3200, attack: 0.009 });
-      });
+    reveal: function () {
+      var notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      for (var i = 0; i < notes.length; i++) {
+        playTone(notes[i], 0.42, { type: 'sine', gain: 0.044, delay: i * 0.034, cutoff: 3200, attack: 0.009 });
+      }
     },
-    back() {
+    back: function () {
       playTone(480, 0.078, { type: 'triangle', endFreq: 320, gain: 0.05, cutoff: 1300 });
     },
-    drawer() {
+    drawer: function () {
       playTone(300, 0.085, { type: 'sine', endFreq: 440, gain: 0.048, cutoff: 1100 });
     },
   };
@@ -111,33 +149,36 @@
   /* =========================================================
      LIVING GOLDEN BOKEH CANVAS (runs ONLY on Menu screen)
      ========================================================= */
-  const bokehCanvas = document.getElementById('hero-bokeh');
-  const bokehCtx = bokehCanvas.getContext('2d');
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let bokehRaf = null;
-  let particles = [];
+  var bokehCanvas = document.getElementById('hero-bokeh');
+  var bokehCtx = bokehCanvas && bokehCanvas.getContext ? bokehCanvas.getContext('2d') : null;
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var bokehRaf = null;
+  var particles = [];
 
   function initBokeh() {
     if (!bokehCanvas || !bokehCtx) return;
-    const rect = bokehCanvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    bokehCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    bokehCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    var rect = bokehCanvas.getBoundingClientRect();
+    var w = rect.width || 640;
+    var h = rect.height || 720;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    bokehCanvas.width = Math.max(1, Math.floor(w * dpr));
+    bokehCanvas.height = Math.max(1, Math.floor(h * dpr));
     bokehCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const w = rect.width || 640;
-    const h = rect.height || 720;
-    particles = Array.from({ length: 24 }, (_, i) => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      r: i % 4 === 0 ? 7 + Math.random() * 14 : 1.8 + Math.random() * 3.4,
-      vx: (Math.random() - 0.5) * 0.16,
-      vy: -(0.12 + Math.random() * 0.28),
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.012 + Math.random() * 0.018,
-      warm: i % 3 !== 0,
-      soft: i % 4 === 0,
-    }));
+    particles = [];
+    for (var i = 0; i < 24; i++) {
+      particles.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: i % 4 === 0 ? 7 + Math.random() * 14 : 1.8 + Math.random() * 3.4,
+        vx: (Math.random() - 0.5) * 0.16,
+        vy: -(0.12 + Math.random() * 0.28),
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.012 + Math.random() * 0.018,
+        warm: i % 3 !== 0,
+        soft: i % 4 === 0,
+      });
+    }
   }
 
   function drawBokeh() {
@@ -145,11 +186,12 @@
       bokehRaf = null;
       return;
     }
-    const w = bokehCanvas.clientWidth || 640;
-    const h = bokehCanvas.clientHeight || 720;
+    var w = bokehCanvas.clientWidth || 640;
+    var h = bokehCanvas.clientHeight || 720;
     bokehCtx.clearRect(0, 0, w, h);
 
-    for (const p of particles) {
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
       p.x += p.vx;
       p.y += p.vy;
       p.phase += p.speed;
@@ -157,10 +199,10 @@
       if (p.x < -28) p.x = w + 28;
       if (p.x > w + 28) p.x = -28;
 
-      const alpha = (p.soft ? 0.11 : 0.42) + Math.sin(p.phase) * (p.soft ? 0.06 : 0.26);
+      var alpha = (p.soft ? 0.11 : 0.42) + Math.sin(p.phase) * (p.soft ? 0.06 : 0.26);
       if (p.soft) {
-        const g = bokehCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-        g.addColorStop(0, `rgba(255, 224, 138, ${alpha.toFixed(3)})`);
+        var g = bokehCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+        g.addColorStop(0, 'rgba(255, 224, 138, ' + alpha.toFixed(3) + ')');
         g.addColorStop(1, 'rgba(255, 224, 138, 0)');
         bokehCtx.fillStyle = g;
         bokehCtx.beginPath();
@@ -168,8 +210,8 @@
         bokehCtx.fill();
       } else {
         bokehCtx.fillStyle = p.warm
-          ? `rgba(255, 226, 132, ${alpha.toFixed(3)})`
-          : `rgba(255, 253, 245, ${alpha.toFixed(3)})`;
+          ? 'rgba(255, 226, 132, ' + alpha.toFixed(3) + ')'
+          : 'rgba(255, 253, 245, ' + alpha.toFixed(3) + ')';
         bokehCtx.beginPath();
         bokehCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         bokehCtx.fill();
@@ -179,7 +221,7 @@
   }
 
   function startBokeh() {
-    if (reduceMotion || bokehRaf) return;
+    if (reduceMotion || bokehRaf || !bokehCtx) return;
     initBokeh();
     bokehRaf = requestAnimationFrame(drawBokeh);
   }
@@ -191,61 +233,61 @@
     }
   }
 
-  window.addEventListener('resize', () => {
+  window.addEventListener('resize', function () {
     if (state.screen === 'menu') initBokeh();
   });
 
   /* =========================================================
      DOM REFERENCES & STATE
      ========================================================= */
-  const app = document.getElementById('app');
-  const screens = {
+  var app = document.getElementById('app');
+  var screens = {
     menu: document.getElementById('screen-menu'),
     film: document.getElementById('screen-film'),
     music: document.getElementById('screen-music'),
     done: document.getElementById('screen-done'),
   };
 
-  const menuItems = Array.from(document.querySelectorAll('.menu-item'));
-  const heroPhotos = Array.from(document.querySelectorAll('.hero-photo'));
-  const countEls = {
+  var menuItems = Array.prototype.slice.call(document.querySelectorAll('.menu-item'));
+  var heroPhotos = Array.prototype.slice.call(document.querySelectorAll('.hero-photo'));
+  var countEls = {
     films: document.getElementById('count-films'),
     music: document.getElementById('count-music'),
     cartoons: document.getElementById('count-cartoons'),
   };
 
-  const filmStage = document.getElementById('film-stage');
-  const filmModeName = document.getElementById('film-mode-name');
-  const filmRoundNum = document.getElementById('film-round-num');
-  const imgRebus = document.getElementById('img-rebus');
-  const imgPoster = document.getElementById('img-poster');
-  const hintWords = document.getElementById('hint-words');
-  const answerTitle = document.getElementById('answer-title');
-  const answerYear = document.getElementById('answer-year');
-  const filmCueLeft = document.getElementById('film-cue-left');
+  var filmStage = document.getElementById('film-stage');
+  var filmModeName = document.getElementById('film-mode-name');
+  var filmRoundNum = document.getElementById('film-round-num');
+  var imgRebus = document.getElementById('img-rebus');
+  var imgPoster = document.getElementById('img-poster');
+  var hintWords = document.getElementById('hint-words');
+  var answerTitle = document.getElementById('answer-title');
+  var answerYear = document.getElementById('answer-year');
+  var filmCueLeft = document.getElementById('film-cue-left');
 
-  const musicStage = document.getElementById('music-stage');
-  const musicRoundNum = document.getElementById('music-round-num');
-  const vinylNum = document.getElementById('vinyl-num');
-  const musicHeading = document.getElementById('music-heading');
-  const musicArtist = document.getElementById('music-artist');
-  const musicBarFill = document.getElementById('music-bar-fill');
-  const musicTimeCur = document.getElementById('music-time-cur');
-  const musicTimeMax = document.getElementById('music-time-max');
-  const musicActionBtn = document.getElementById('music-action-btn');
-  const musicActionText = document.getElementById('music-action-text');
-  const musicCueLeft = document.getElementById('music-cue-left');
-  const audioEl = document.getElementById('audio-player');
+  var musicStage = document.getElementById('music-stage');
+  var musicRoundNum = document.getElementById('music-round-num');
+  var vinylNum = document.getElementById('vinyl-num');
+  var musicHeading = document.getElementById('music-heading');
+  var musicArtist = document.getElementById('music-artist');
+  var musicBarFill = document.getElementById('music-bar-fill');
+  var musicTimeCur = document.getElementById('music-time-cur');
+  var musicTimeMax = document.getElementById('music-time-max');
+  var musicActionBtn = document.getElementById('music-action-btn');
+  var musicActionText = document.getElementById('music-action-text');
+  var musicCueLeft = document.getElementById('music-cue-left');
+  var audioEl = document.getElementById('audio-player');
 
-  const doneTitle = document.getElementById('done-title');
-  const doneBtn = document.getElementById('done-btn');
+  var doneTitle = document.getElementById('done-title');
+  var doneBtn = document.getElementById('done-btn');
 
-  const burstLayer = document.getElementById('burst-layer');
-  const jumpBackdrop = document.getElementById('jump-backdrop');
-  const jumpTitle = document.getElementById('jump-title');
-  const jumpGrid = document.getElementById('jump-grid');
+  var burstLayer = document.getElementById('burst-layer');
+  var jumpBackdrop = document.getElementById('jump-backdrop');
+  var jumpTitle = document.getElementById('jump-title');
+  var jumpGrid = document.getElementById('jump-grid');
 
-  const state = {
+  var state = {
     screen: 'menu',
     menuIndex: 0,
     mode: 'films',
@@ -263,30 +305,41 @@
   };
 
   /* =========================================================
-     PRELOAD & VISUAL EFFECTS
+     PRELOAD & CELEBRATION SPARK BURST
      ========================================================= */
-  const preloaded = new Set();
+  var preloaded = {};
   function preloadImage(url) {
-    if (!url || preloaded.has(url)) return;
-    preloaded.add(url);
-    const img = new Image();
+    if (!url || preloaded[url]) return;
+    preloaded[url] = true;
+    var img = new Image();
     img.src = url;
   }
 
   function triggerBurst() {
     if (reduceMotion) return;
     burstLayer.innerHTML = '';
-    const colors = ['#C92A2E', '#F6B93B', '#136646', '#E5631E', '#FFD464'];
-    for (let i = 0; i < 16; i++) {
-      const dot = document.createElement('span');
+    var colors = ['#C92A2E', '#F6B93B', '#136646', '#E5631E', '#FFD464'];
+    var dots = [];
+    for (var i = 0; i < 16; i++) {
+      var dot = document.createElement('span');
       dot.className = 'confetti-dot';
-      const angle = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.28;
-      const dist = 10 + Math.random() * 14;
       dot.style.background = colors[i % colors.length];
-      dot.style.setProperty('--dx', `calc(var(--u) * ${(Math.cos(angle) * dist).toFixed(1)})`);
-      dot.style.setProperty('--dy', `calc(var(--u) * ${(Math.sin(angle) * dist).toFixed(1)})`);
-      dot.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 320)}deg`);
+      dot.style.opacity = '1';
+      dot.style.transform = 'translate3d(0, 0, 0) scale(0.5)';
+      var angle = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.28;
+      var dist = 10 + Math.random() * 14;
+      var dx = (Math.cos(angle) * dist).toFixed(1) + 'rem';
+      var dy = (Math.sin(angle) * dist).toFixed(1) + 'rem';
+      var rot = Math.round((Math.random() - 0.5) * 320) + 'deg';
       burstLayer.appendChild(dot);
+      dots.push({ el: dot, dx: dx, dy: dy, rot: rot });
+    }
+    // Force reflow then animate smoothly
+    void burstLayer.offsetWidth;
+    for (var j = 0; j < dots.length; j++) {
+      var d = dots[j];
+      d.el.style.transform = 'translate3d(' + d.dx + ', ' + d.dy + ', 0) scale(1) rotate(' + d.rot + ')';
+      d.el.style.opacity = '0';
     }
   }
 
@@ -294,23 +347,27 @@
      AUDIO ENGINE FOR MUSIC MODE
      ========================================================= */
   function formatTime(sec) {
-    if (!Number.isFinite(sec) || sec < 0) return '0:00';
-    const s = Math.floor(sec);
-    const m = Math.floor(s / 60);
-    return `${m}:${String(s % 60).padStart(2, '0')}`;
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    var s = Math.floor(sec);
+    var m = Math.floor(s / 60);
+    var rem = s % 60;
+    return m + ':' + (rem < 10 ? '0' + rem : String(rem));
   }
 
   function stopMusicAudio() {
-    audioEl.pause();
-    audioEl.currentTime = 0;
+    try {
+      audioEl.pause();
+      audioEl.currentTime = 0;
+    } catch (e) {}
     musicStage.classList.remove('is-playing');
     state.musicBlocked = false;
   }
 
   function updateMusicActionUI() {
-    const isAnswer = state.musicStep === 2;
-    const playing = !audioEl.paused && !audioEl.ended;
-    musicStage.classList.toggle('is-playing', playing);
+    var isAnswer = state.musicStep === 2;
+    var playing = !audioEl.paused && !audioEl.ended;
+    if (playing) musicStage.classList.add('is-playing');
+    else musicStage.classList.remove('is-playing');
 
     if (state.musicBlocked) {
       musicActionText.textContent = isAnswer ? 'Включить оригинал' : 'Включить отрывок';
@@ -325,46 +382,54 @@
 
   function playTrackSrc(src) {
     state.musicBlocked = false;
-    audioEl.pause();
-    if (audioEl.getAttribute('src') !== src) {
-      audioEl.setAttribute('src', src);
-      audioEl.load();
-    } else {
-      audioEl.currentTime = 0;
-    }
+    try {
+      audioEl.pause();
+      if (audioEl.getAttribute('src') !== src) {
+        audioEl.setAttribute('src', src);
+        audioEl.load();
+      } else {
+        audioEl.currentTime = 0;
+      }
+    } catch (e) {}
     musicBarFill.style.width = '0%';
     musicTimeCur.textContent = '0:00';
-    const playPromise = audioEl.play();
+    musicTimeMax.textContent = state.musicStep === 2 ? '0:20' : '0:05';
+    var playPromise = null;
+    try {
+      playPromise = audioEl.play();
+    } catch (e2) {
+      state.musicBlocked = true;
+      updateMusicActionUI();
+      return;
+    }
     if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          state.musicBlocked = false;
-          updateMusicActionUI();
-        })
-        .catch(() => {
-          state.musicBlocked = true;
-          updateMusicActionUI();
-        });
+      playPromise.then(function () {
+        state.musicBlocked = false;
+        updateMusicActionUI();
+      }, function () {
+        state.musicBlocked = true;
+        updateMusicActionUI();
+      });
     } else {
       updateMusicActionUI();
     }
   }
 
-  audioEl.addEventListener('loadedmetadata', () => {
+  audioEl.addEventListener('loadedmetadata', function () {
     musicTimeMax.textContent = formatTime(audioEl.duration);
   });
 
-  audioEl.addEventListener('timeupdate', () => {
-    const dur = audioEl.duration;
-    const cur = audioEl.currentTime;
-    if (Number.isFinite(dur) && dur > 0) {
-      musicBarFill.style.width = `${Math.min(100, (cur / dur) * 100).toFixed(2)}%`;
+  audioEl.addEventListener('timeupdate', function () {
+    var dur = audioEl.duration;
+    var cur = audioEl.currentTime;
+    if (isFinite(dur) && dur > 0) {
+      musicBarFill.style.width = Math.min(100, (cur / dur) * 100).toFixed(2) + '%';
       musicTimeCur.textContent = formatTime(cur);
       musicTimeMax.textContent = formatTime(dur);
     }
   });
 
-  audioEl.addEventListener('ended', () => {
+  audioEl.addEventListener('ended', function () {
     musicBarFill.style.width = '100%';
     updateMusicActionUI();
   });
@@ -378,27 +443,32 @@
   function setScreen(name) {
     if (name !== 'music') stopMusicAudio();
     state.screen = name;
-    app.dataset.screen = name;
-    Object.entries(screens).forEach(([k, el]) => {
-      el.classList.toggle('is-active', k === name);
-    });
+    app.setAttribute('data-screen', name);
+    var keys = Object.keys(screens);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k === name) screens[k].classList.add('is-active');
+      else screens[k].classList.remove('is-active');
+    }
     if (name === 'menu') startBokeh();
     else stopBokeh();
   }
 
   function renderMenu() {
-    app.dataset.accent = MODES[state.menuIndex];
-    menuItems.forEach((btn, i) => {
-      btn.classList.toggle('is-focused', i === state.menuIndex);
-    });
-    heroPhotos.forEach((img, i) => {
-      img.classList.toggle('is-visible', i === state.menuIndex);
-    });
-
-    for (const m of MODES) {
-      const total = state.totals[m];
-      const cur = state.rounds[m];
-      countEls[m].textContent = cur > 1 ? `${total} · на ${cur}` : String(total);
+    app.setAttribute('data-accent', MODES[state.menuIndex]);
+    for (var i = 0; i < menuItems.length; i++) {
+      if (i === state.menuIndex) menuItems[i].classList.add('is-focused');
+      else menuItems[i].classList.remove('is-focused');
+    }
+    for (var j = 0; j < heroPhotos.length; j++) {
+      if (j === state.menuIndex) heroPhotos[j].classList.add('is-visible');
+      else heroPhotos[j].classList.remove('is-visible');
+    }
+    for (var k = 0; k < MODES.length; k++) {
+      var m = MODES[k];
+      var total = state.totals[m];
+      var cur = state.rounds[m];
+      countEls[m].textContent = cur > 1 ? total + ' · на ' + cur : String(total);
     }
   }
 
@@ -407,31 +477,36 @@
   }
 
   function renderFilm() {
-    app.dataset.accent = state.mode;
-    const list = getVisualList();
-    const idx = state.rounds[state.mode] - 1;
-    const item = list[idx];
-    const nextItem = list[idx + 1];
+    app.setAttribute('data-accent', state.mode);
+    var list = getVisualList();
+    var idx = state.rounds[state.mode] - 1;
+    var item = list[idx];
+    var nextItem = list[idx + 1];
 
     filmModeName.textContent = MODE_LABELS[state.mode];
-    filmRoundNum.textContent = `${item.num} / ${list.length}`;
-    filmStage.dataset.step = String(state.filmStep);
+    filmRoundNum.textContent = item.num + ' / ' + list.length;
+    filmStage.setAttribute('data-step', String(state.filmStep));
 
     if (imgRebus.getAttribute('src') !== item.rebus) imgRebus.src = item.rebus;
     if (imgPoster.getAttribute('src') !== item.orig) imgPoster.src = item.orig;
     if (nextItem) preloadImage(nextItem.rebus);
 
-    // Build scrambled letter tiles
     hintWords.innerHTML = '';
-    const maxWordLen = Math.max(...item.hint.map((w) => w.length));
-    hintWords.classList.toggle('is-compact', maxWordLen >= 11 || item.hint.length >= 4);
-    for (const word of item.hint) {
-      const row = document.createElement('div');
+    var maxWordLen = 0;
+    for (var w = 0; w < item.hint.length; w++) {
+      if (item.hint[w].length > maxWordLen) maxWordLen = item.hint[w].length;
+    }
+    if (maxWordLen >= 11 || item.hint.length >= 4) hintWords.classList.add('is-compact');
+    else hintWords.classList.remove('is-compact');
+
+    for (var wi = 0; wi < item.hint.length; wi++) {
+      var word = item.hint[wi];
+      var row = document.createElement('div');
       row.className = 'hint-row';
-      for (const ch of word) {
-        const tile = document.createElement('span');
+      for (var ci = 0; ci < word.length; ci++) {
+        var tile = document.createElement('span');
         tile.className = 'letter-tile';
-        tile.textContent = ch;
+        tile.textContent = word[ci];
         row.appendChild(tile);
       }
       hintWords.appendChild(row);
@@ -449,15 +524,19 @@
     }
   }
 
-  function renderMusic() {
-    app.dataset.accent = 'music';
-    const idx = state.rounds.music - 1;
-    const item = DATA.music[idx];
-    const isAnswer = state.musicStep === 2;
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
 
-    musicStage.dataset.step = String(state.musicStep);
-    musicRoundNum.textContent = `${item.num} / ${DATA.music.length}`;
-    vinylNum.textContent = String(item.num).padStart(2, '0');
+  function renderMusic() {
+    app.setAttribute('data-accent', 'music');
+    var idx = state.rounds.music - 1;
+    var item = DATA.music[idx];
+    var isAnswer = state.musicStep === 2;
+
+    musicStage.setAttribute('data-step', String(state.musicStep));
+    musicRoundNum.textContent = item.num + ' / ' + DATA.music.length;
+    vinylNum.textContent = pad2(item.num);
 
     if (isAnswer) {
       musicHeading.textContent = item.title;
@@ -473,8 +552,8 @@
   }
 
   function openDoneScreen() {
-    app.dataset.accent = state.mode;
-    const titles = {
+    app.setAttribute('data-accent', state.mode);
+    var titles = {
       films: 'Все фильмы пройдены!',
       music: 'Вся музыка пройдена!',
       cartoons: 'Все мультики пройдены!',
@@ -494,22 +573,24 @@
     if (state.screen !== 'film' && state.screen !== 'music') return;
     state.jumpOpen = true;
     state.jumpFocus = state.rounds[state.mode];
-    const total = state.totals[state.mode];
-    jumpTitle.textContent = `${MODE_LABELS[state.mode]} · выбор номера`;
+    var total = state.totals[state.mode];
+    jumpTitle.textContent = MODE_LABELS[state.mode] + ' · выбор номера';
     jumpGrid.innerHTML = '';
 
-    for (let i = 1; i <= total; i++) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'jump-cell';
-      if (i === state.rounds[state.mode]) btn.classList.add('is-current');
-      if (i === state.jumpFocus) btn.classList.add('is-focused');
-      btn.textContent = String(i);
-      btn.addEventListener('click', () => {
-        state.jumpFocus = i;
-        confirmJump();
-      });
-      jumpGrid.appendChild(btn);
+    for (var i = 1; i <= total; i++) {
+      (function (num) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'jump-cell';
+        if (num === state.rounds[state.mode]) btn.classList.add('is-current');
+        if (num === state.jumpFocus) btn.classList.add('is-focused');
+        btn.textContent = String(num);
+        btn.addEventListener('click', function () {
+          state.jumpFocus = num;
+          confirmJump();
+        });
+        jumpGrid.appendChild(btn);
+      })(i);
     }
 
     app.classList.add('jump-open');
@@ -517,7 +598,7 @@
     pushHistoryState('jump');
   }
 
-  function closeJumpDrawer(playSound = false) {
+  function closeJumpDrawer(playSound) {
     if (!state.jumpOpen) return;
     state.jumpOpen = false;
     app.classList.remove('jump-open');
@@ -525,9 +606,11 @@
   }
 
   function updateJumpFocus() {
-    jumpGrid.querySelectorAll('.jump-cell').forEach((cell, idx) => {
-      cell.classList.toggle('is-focused', idx + 1 === state.jumpFocus);
-    });
+    var cells = jumpGrid.querySelectorAll('.jump-cell');
+    for (var i = 0; i < cells.length; i++) {
+      if (i + 1 === state.jumpFocus) cells[i].classList.add('is-focused');
+      else cells[i].classList.remove('is-focused');
+    }
   }
 
   function confirmJump() {
@@ -545,22 +628,16 @@
   }
 
   /* =========================================================
-     ANDROID TV HARDWARE BACK GUARD
+     HISTORY BACK GUARD (for browser mode)
      ========================================================= */
-  let ignoreNextPop = false;
   function pushHistoryState(tag) {
+    if (window.AndroidBridge) return;
     try {
-      history.pushState({ tag }, '', `#${tag}`);
-    } catch {
-      // Ignore file:// restrictions
-    }
+      history.pushState({ tag: tag }, '', '#' + tag);
+    } catch (e) {}
   }
 
-  window.addEventListener('popstate', () => {
-    if (ignoreNextPop) {
-      ignoreNextPop = false;
-      return;
-    }
+  window.addEventListener('popstate', function () {
     if (state.jumpOpen) {
       closeJumpDrawer(true);
     } else if (state.screen !== 'menu') {
@@ -580,12 +657,12 @@
      D-PAD / REMOTE KEY MAPPING
      ========================================================= */
   function normalizeKey(e) {
-    const k = e.key;
-    const c = e.keyCode || e.which;
-    if (k === 'ArrowUp' || c === 38 || c === 19) return 'Up';
-    if (k === 'ArrowDown' || c === 40 || c === 20) return 'Down';
-    if (k === 'ArrowLeft' || c === 37 || c === 21) return 'Left';
-    if (k === 'ArrowRight' || c === 39 || c === 22) return 'Right';
+    var k = e.key;
+    var c = e.keyCode || e.which;
+    if (k === 'ArrowUp' || k === 'Up' || c === 38 || c === 19) return 'Up';
+    if (k === 'ArrowDown' || k === 'Down' || c === 40 || c === 20) return 'Down';
+    if (k === 'ArrowLeft' || k === 'Left' || c === 37 || c === 21) return 'Left';
+    if (k === 'ArrowRight' || k === 'Right' || c === 39 || c === 22) return 'Right';
     if (k === 'Enter' || k === ' ' || k === 'Select' || k === 'NumpadEnter' || c === 13 || c === 23 || c === 66) return 'OK';
     if (k === 'MediaPlayPause' || c === 179 || c === 85) return 'PlayPause';
     if (
@@ -609,19 +686,19 @@
     unlockAudio();
 
     if (state.jumpOpen) {
-      const total = state.totals[state.mode];
+      var totalJ = state.totals[state.mode];
       if (action === 'Back') {
         closeJumpDrawer(true);
       } else if (action === 'Right') {
-        state.jumpFocus = state.jumpFocus < total ? state.jumpFocus + 1 : 1;
+        state.jumpFocus = state.jumpFocus < totalJ ? state.jumpFocus + 1 : 1;
         updateJumpFocus();
         if (state.screen !== 'music' || audioEl.paused) sfx.tick(1);
       } else if (action === 'Left') {
-        state.jumpFocus = state.jumpFocus > 1 ? state.jumpFocus - 1 : total;
+        state.jumpFocus = state.jumpFocus > 1 ? state.jumpFocus - 1 : totalJ;
         updateJumpFocus();
         if (state.screen !== 'music' || audioEl.paused) sfx.tick(-1);
       } else if (action === 'Down') {
-        if (state.jumpFocus + 10 <= total) {
+        if (state.jumpFocus + 10 <= totalJ) {
           state.jumpFocus += 10;
           updateJumpFocus();
           if (state.screen !== 'music' || audioEl.paused) sfx.tick(0);
@@ -651,6 +728,10 @@
         sfx.tick(state.menuIndex);
       } else if (action === 'OK' || action === 'Right') {
         enterMode(MODES[state.menuIndex]);
+      } else if (action === 'Back') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === 'function') {
+          window.AndroidBridge.exitApp();
+        }
       }
       return;
     }
@@ -663,7 +744,7 @@
     }
 
     if (state.screen === 'film') {
-      const total = state.totals[state.mode];
+      var totalF = state.totals[state.mode];
       if (action === 'Back') {
         returnToMenu();
       } else if (action === 'Up') {
@@ -678,7 +759,7 @@
           sfx.reveal();
           triggerBurst();
           renderFilm();
-        } else if (state.rounds[state.mode] < total) {
+        } else if (state.rounds[state.mode] < totalF) {
           state.rounds[state.mode] += 1;
           state.filmStep = 1;
           saveProgress();
@@ -704,21 +785,21 @@
     }
 
     if (state.screen === 'music') {
-      const total = state.totals.music;
+      var totalM = state.totals.music;
       if (action === 'Back') {
         returnToMenu();
       } else if (action === 'Up') {
         openJumpDrawer();
       } else if (action === 'OK' || action === 'PlayPause') {
         musicActionBtn.classList.add('is-pressed');
-        setTimeout(() => musicActionBtn.classList.remove('is-pressed'), 130);
-        const item = DATA.music[state.rounds.music - 1];
+        setTimeout(function () { musicActionBtn.classList.remove('is-pressed'); }, 130);
+        var item = DATA.music[state.rounds.music - 1];
         if (state.musicStep === 1) {
-          // Always replay the short question clip from 0:00
           playTrackSrc(item.q);
         } else if (audioEl.paused || audioEl.ended) {
           if (audioEl.ended) audioEl.currentTime = 0;
-          audioEl.play().catch(() => {});
+          var p = audioEl.play();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
           updateMusicActionUI();
         } else {
           audioEl.pause();
@@ -729,7 +810,7 @@
           state.musicStep = 2;
           triggerBurst();
           renderMusic();
-        } else if (state.rounds.music < total) {
+        } else if (state.rounds.music < totalM) {
           state.rounds.music += 1;
           state.musicStep = 1;
           saveProgress();
@@ -766,35 +847,38 @@
     }
   }
 
-  /* =========================================================
-     WIRE EVENTS (Remote, Keyboard, Mouse/Touch fallback)
-     ========================================================= */
-  window.addEventListener('keydown', (e) => {
-    const action = normalizeKey(e);
+  /* Direct native hook for Android TV MainActivity.java */
+  window.__tvKey = function (action) {
+    handleAction(action);
+  };
+
+  window.addEventListener('keydown', function (e) {
+    var action = normalizeKey(e);
     if (!action) return;
     e.preventDefault();
     handleAction(action);
   });
 
-  menuItems.forEach((btn, i) => {
-    btn.addEventListener('mouseenter', () => {
-      if (state.menuIndex !== i) {
+  for (var mIdx = 0; mIdx < menuItems.length; mIdx++) {
+    (function (i) {
+      menuItems[i].addEventListener('mouseenter', function () {
+        if (state.menuIndex !== i) {
+          state.menuIndex = i;
+          renderMenu();
+        }
+      });
+      menuItems[i].addEventListener('click', function () {
         state.menuIndex = i;
         renderMenu();
-      }
-    });
-    btn.addEventListener('click', () => {
-      state.menuIndex = i;
-      renderMenu();
-      handleAction('OK');
-    });
-  });
+        handleAction('OK');
+      });
+    })(mIdx);
+  }
 
-  musicActionBtn.addEventListener('click', () => handleAction('OK'));
-  doneBtn.addEventListener('click', () => handleAction('OK'));
-  jumpBackdrop.addEventListener('click', () => closeJumpDrawer(true));
+  musicActionBtn.addEventListener('click', function () { handleAction('OK'); });
+  doneBtn.addEventListener('click', function () { handleAction('OK'); });
+  jumpBackdrop.addEventListener('click', function () { closeJumpDrawer(true); });
 
-  // Initial render
   renderMenu();
   startBokeh();
 })();

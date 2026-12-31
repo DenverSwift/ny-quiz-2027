@@ -9,6 +9,8 @@ on:
       - 'data.js'
       - 'index.html'
       - 'styles.css'
+      - 'fonts.css'
+      - 'fonts/**'
       - 'media/**'
 jobs:
   build:
