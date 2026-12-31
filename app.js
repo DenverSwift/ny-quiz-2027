@@ -4,7 +4,7 @@
 
   const MODES = ['films', 'music', 'cartoons'];
   const MODE_LABELS = { films: 'Фильмы', music: 'Музыка', cartoons: 'Мультики' };
-  const STORAGE_KEY = 'ny_quiz_2027_progress_v1';
+  const STORAGE_KEY = 'ny_quiz_2027_progress_v2';
 
   /* =========================================================
      PERSISTENT PROGRESS (silent localStorage resume)
