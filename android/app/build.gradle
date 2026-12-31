@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.denverswift.nyquiz'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.denverswift.nyquiz'
+        minSdk 23
+        targetSdk 28
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main.assets.srcDir "$buildDir/generated/web"
+}
+tasks.register('copyWeb', Copy) {
+    from('../..') {
+        include 'index.html', 'app.js', 'data.js', 'styles.css', 'media/**'
+    }
+    into "$buildDir/generated/web"
+}
+preBuild.dependsOn copyWeb
