@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Новый год 2027 — Квиз</title>
+  <meta name="theme-color" content="#FAF2E1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,600;1,500;1,700&family=Onest:wght@500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="tv-app" id="app" data-screen="menu" data-accent="films">
+    <div class="tv-glow" aria-hidden="true"></div>
+
+    <!-- SCREEN 1: HOME MENU -->
+    <section class="tv-screen is-active" id="screen-menu" aria-label="Главное меню">
+      <div class="menu-layout">
+        <div class="menu-left">
+          <header class="menu-brand">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 1L14.5 9.5L23 12L14.5 14.5L12 23L9.5 14.5L1 12L9.5 9.5L12 1Z"/>
+            </svg>
+            <span>Новый год 2027</span>
+          </header>
+
+          <nav class="menu-list" aria-label="Режимы игры">
+            <button class="menu-item is-focused" type="button" data-mode="films" data-index="0">
+              <span class="menu-label">Фильмы</span>
+              <span class="menu-count" id="count-films">30</span>
+            </button>
+            <button class="menu-item" type="button" data-mode="music" data-index="1">
+              <span class="menu-label">Музыка</span>
+              <span class="menu-count" id="count-music">30</span>
+            </button>
+            <button class="menu-item" type="button" data-mode="cartoons" data-index="2">
+              <span class="menu-label">Мультики</span>
+              <span class="menu-count" id="count-cartoons">20</span>
+            </button>
+          </nav>
+
+          <footer class="menu-hint">↑↓ выбор · OK открыть</footer>
+        </div>
+
+        <!-- Living festive photography stage -->
+        <div class="menu-right" aria-hidden="true">
+          <div class="menu-seam"></div>
+          <div class="hero-media">
+            <img class="hero-photo is-visible" data-hero="0" src="media/hero/films.webp" alt="">
+            <img class="hero-photo" data-hero="1" src="media/hero/music.webp" alt="">
+            <img class="hero-photo" data-hero="2" src="media/hero/cartoons.webp" alt="">
+            <div class="hero-scrim"></div>
+            <canvas class="hero-bokeh" id="hero-bokeh"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: FILMS & CARTOONS -->
+    <section class="tv-screen" id="screen-film" aria-label="Раунд картинка">
+      <div class="film-stage" id="film-stage" data-step="1">
+        <div class="film-ribbon" aria-hidden="true"></div>
+
+        <div class="round-meta">
+          <span id="film-mode-name">Фильмы</span>
+          <span class="round-meta-dot" aria-hidden="true"></span>
+          <span id="film-round-num">1 / 30</span>
+        </div>
+
+        <div class="film-art-slot">
+          <div class="art-card">
+            <div class="art-inner">
+              <img class="art-img art-rebus" id="img-rebus" src="" alt="Загадка">
+              <img class="art-img art-poster" id="img-poster" src="" alt="Постер">
+            </div>
+          </div>
+        </div>
+
+        <div class="film-side">
+          <div class="hint-panel">
+            <div class="hint-words" id="hint-words"></div>
+            <div class="hint-caption">Буквы вразброс</div>
+          </div>
+
+          <div class="answer-panel">
+            <h1 class="answer-title" id="answer-title"></h1>
+            <div class="answer-rule" aria-hidden="true"></div>
+            <div class="answer-year" id="answer-year"></div>
+          </div>
+        </div>
+
+        <div class="round-footer-cue">
+          <span id="film-cue-left">→ подсказка</span>
+          <span>↑ номер · Назад в меню</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: MUSIC -->
+    <section class="tv-screen" id="screen-music" aria-label="Раунд музыка">
+      <div class="music-stage" id="music-stage" data-step="1">
+        <div class="round-meta">
+          <span>Музыка</span>
+          <span class="round-meta-dot" aria-hidden="true"></span>
+          <span id="music-round-num">1 / 30</span>
+        </div>
+
+        <div class="vinyl-wrap">
+          <div class="vinyl-disc">
+            <div class="vinyl-sheen"></div>
+            <div class="vinyl-center" id="vinyl-num">01</div>
+          </div>
+        </div>
+
+        <div class="music-body">
+          <h1 class="music-heading" id="music-heading">Угадай мелодию</h1>
+          <div class="music-artist" id="music-artist"></div>
+
+          <div class="music-progress-wrap">
+            <div class="music-bar">
+              <div class="music-bar-fill" id="music-bar-fill"></div>
+            </div>
+            <div class="music-time-row">
+              <span id="music-time-cur">0:00</span>
+              <span id="music-time-max">0:05</span>
+            </div>
+          </div>
+
+          <button class="music-action" id="music-action-btn" type="button">
+            <span class="ok-cap">OK</span>
+            <span id="music-action-text">Повторить отрывок</span>
+          </button>
+        </div>
+
+        <div class="round-footer-cue">
+          <span id="music-cue-left">OK повтор · → оригинал</span>
+          <span>↑ номер · Назад в меню</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: FINISH MODE -->
+    <section class="tv-screen" id="screen-done" aria-label="Режим завершён">
+      <div class="done-stage">
+        <div class="done-star" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 1L14.5 9.5L23 12L14.5 14.5L12 23L9.5 14.5L1 12L9.5 9.5L12 1Z"/>
+          </svg>
+        </div>
+        <h1 class="done-title" id="done-title">Фильмы пройдены</h1>
+        <button class="done-btn" id="done-btn" type="button">
+          <span class="ok-cap">OK</span>
+          <span>В главное меню</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- CELEBRATION SPARK BURST -->
+    <div class="burst-layer" id="burst-layer" aria-hidden="true"></div>
+
+    <!-- HIDDEN QUICK NUMBER JUMP DRAWER (Opens on ↑) -->
+    <div class="jump-backdrop" id="jump-backdrop"></div>
+    <div class="jump-drawer" id="jump-drawer" role="dialog" aria-modal="true" aria-label="Выбор номера">
+      <div class="jump-top">
+        <span class="jump-title" id="jump-title">Выбор номера</span>
+        <span class="jump-hint">←→↑↓ выбор · OK открыть · Назад закрыть</span>
+      </div>
+      <div class="jump-grid" id="jump-grid"></div>
+    </div>
+  </main>
+
+  <audio id="audio-player" preload="auto" playsinline></audio>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
