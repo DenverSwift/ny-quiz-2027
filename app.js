@@ -1,6 +1,22 @@
 (function () {
-  var DATA = window.QUIZ_DATA;
-  if (!DATA) return;
+  var RAW_DATA = window.QUIZ_DATA;
+  if (!RAW_DATA) return;
+
+  /* Normalize data shape (supports v2 multi-pack and legacy single-pack) */
+  var PACK_ORDER = ['p2', 'p1'];
+  var PACKS = RAW_DATA.packs ? RAW_DATA.packs : {
+    p1: {
+      id: 'p1',
+      name: 'Пакет 1',
+      subtitle: 'Прошлый выпуск',
+      movieLayout: 'portrait',
+      movies: RAW_DATA.movies || [],
+      music: RAW_DATA.music || [],
+      cartoons: RAW_DATA.cartoons || [],
+    },
+  };
+  var DEFAULT_PACK = RAW_DATA.defaultPack && PACKS[RAW_DATA.defaultPack] ? RAW_DATA.defaultPack : 'p2';
+  if (!PACKS[DEFAULT_PACK]) DEFAULT_PACK = PACK_ORDER[0];
 
   /* =========================================================
      ROCK-SOLID TV SCALE (1rem = min(w/100, h/56.25))
@@ -19,18 +35,43 @@
   setTimeout(updateScale, 120);
   setTimeout(updateScale, 450);
 
-  var MODES = ['films', 'music', 'cartoons'];
   var MODE_LABELS = { films: 'Фильмы', music: 'Музыка', cartoons: 'Мультики' };
-  var STORAGE_KEY = 'ny_quiz_2027_progress_v2';
+  var STORAGE_KEY = 'ny_quiz_2027_progress_v3';
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
   }
 
+  function getPack(packId) {
+    return PACKS[packId || state.packId] || PACKS[DEFAULT_PACK];
+  }
+
+  function getPackModes(packId) {
+    var pk = getPack(packId);
+    var modes = ['films', 'music'];
+    if (pk.cartoons && pk.cartoons.length > 0) modes.push('cartoons');
+    return modes;
+  }
+
+  function getPackTotal(packId, mode) {
+    var pk = getPack(packId);
+    if (mode === 'films') return pk.movies.length;
+    if (mode === 'music') return pk.music.length;
+    return pk.cartoons ? pk.cartoons.length : 0;
+  }
+
   /* =========================================================
-     PERSISTENT PROGRESS (localStorage + Android SharedPreferences)
+     PERSISTENT PROGRESS (Independent per Pack: p2 & p1)
      ========================================================= */
+  function defaultProgress() {
+    return {
+      p2: { films: 1, music: 1, cartoons: 1 },
+      p1: { films: 1, music: 1, cartoons: 1 },
+    };
+  }
+
   function loadProgress() {
+    var base = defaultProgress();
     var raw = null;
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.loadProgress === 'function') {
@@ -43,15 +84,26 @@
       } catch (e2) {}
     }
     try {
-      if (!raw) return { films: 1, music: 1, cartoons: 1 };
-      var p = JSON.parse(raw);
-      return {
-        films: clamp(Number(p.films) || 1, 1, DATA.movies.length),
-        music: clamp(Number(p.music) || 1, 1, DATA.music.length),
-        cartoons: clamp(Number(p.cartoons) || 1, 1, DATA.cartoons.length),
-      };
+      if (!raw) return base;
+      var parsed = JSON.parse(raw);
+      /* Migrate v1.x flat {films, music, cartoons} into p1 cleanly */
+      if (parsed && typeof parsed.films === 'number' && !parsed.p2) {
+        base.p1.films = clamp(Number(parsed.films) || 1, 1, Math.max(1, getPackTotal('p1', 'films')));
+        base.p1.music = clamp(Number(parsed.music) || 1, 1, Math.max(1, getPackTotal('p1', 'music')));
+        base.p1.cartoons = clamp(Number(parsed.cartoons) || 1, 1, Math.max(1, getPackTotal('p1', 'cartoons')));
+        return base;
+      }
+      for (var i = 0; i < PACK_ORDER.length; i++) {
+        var pid = PACK_ORDER[i];
+        var src = parsed && parsed[pid] ? parsed[pid] : null;
+        if (!src || !PACKS[pid]) continue;
+        base[pid].films = clamp(Number(src.films) || 1, 1, Math.max(1, getPackTotal(pid, 'films')));
+        base[pid].music = clamp(Number(src.music) || 1, 1, Math.max(1, getPackTotal(pid, 'music')));
+        base[pid].cartoons = clamp(Number(src.cartoons) || 1, 1, Math.max(1, getPackTotal(pid, 'cartoons')));
+      }
+      return base;
     } catch (e3) {
-      return { films: 1, music: 1, cartoons: 1 };
+      return base;
     }
   }
 
@@ -248,7 +300,11 @@
     done: document.getElementById('screen-done'),
   };
 
+  var packSwitcher = document.getElementById('pack-switcher');
+  var packNameEl = document.getElementById('pack-name');
+  var packSubEl = document.getElementById('pack-sub');
   var menuItems = Array.prototype.slice.call(document.querySelectorAll('.menu-item'));
+  var menuCartoonsBtn = document.getElementById('menu-cartoons');
   var heroPhotos = Array.prototype.slice.call(document.querySelectorAll('.hero-photo'));
   var countEls = {
     films: document.getElementById('count-films'),
@@ -288,21 +344,26 @@
   var jumpGrid = document.getElementById('jump-grid');
 
   var state = {
+    packId: DEFAULT_PACK,
     screen: 'menu',
     menuIndex: 0,
     mode: 'films',
     rounds: loadProgress(),
-    totals: {
-      films: DATA.movies.length,
-      music: DATA.music.length,
-      cartoons: DATA.cartoons.length,
-    },
     filmStep: 1,
     musicStep: 1,
     jumpOpen: false,
     jumpFocus: 1,
+    jumpCols: 10,
     musicBlocked: false,
   };
+
+  function currentRound(mode) {
+    return state.rounds[state.packId][mode || state.mode];
+  }
+
+  function setCurrentRound(val, mode) {
+    state.rounds[state.packId][mode || state.mode] = val;
+  }
 
   /* =========================================================
      PRELOAD & CELEBRATION SPARK BURST
@@ -334,7 +395,6 @@
       burstLayer.appendChild(dot);
       dots.push({ el: dot, dx: dx, dy: dy, rot: rot });
     }
-    // Force reflow then animate smoothly
     void burstLayer.offsetWidth;
     for (var j = 0; j < dots.length; j++) {
       var d = dots[j];
@@ -393,7 +453,7 @@
     } catch (e) {}
     musicBarFill.style.width = '0%';
     musicTimeCur.textContent = '0:00';
-    musicTimeMax.textContent = state.musicStep === 2 ? '0:20' : '0:05';
+    musicTimeMax.textContent = state.musicStep === 2 ? '0:18' : (state.packId === 'p2' ? '0:07' : '0:05');
     var playPromise = null;
     try {
       playPromise = audioEl.play();
@@ -454,32 +514,69 @@
     else stopBokeh();
   }
 
+  function switchPack(dir) {
+    var idx = PACK_ORDER.indexOf(state.packId);
+    if (idx < 0) idx = 0;
+    var nextIdx = (idx + dir + PACK_ORDER.length) % PACK_ORDER.length;
+    state.packId = PACK_ORDER[nextIdx];
+    var modes = getPackModes(state.packId);
+    if (state.menuIndex >= modes.length) state.menuIndex = modes.length - 1;
+    renderMenu();
+    sfx.tick(state.packId === 'p2' ? 2 : -1);
+  }
+
   function renderMenu() {
-    app.setAttribute('data-accent', MODES[state.menuIndex]);
+    var pk = getPack();
+    var modes = getPackModes();
+    if (state.menuIndex >= modes.length) state.menuIndex = 0;
+
+    app.setAttribute('data-pack', state.packId);
+    app.setAttribute('data-accent', modes[state.menuIndex]);
+
+    if (packNameEl) packNameEl.textContent = pk.name;
+    if (packSubEl) packSubEl.textContent = pk.subtitle;
+
+    var hasCartoons = pk.cartoons && pk.cartoons.length > 0;
+    if (menuCartoonsBtn) {
+      if (hasCartoons) menuCartoonsBtn.classList.remove('is-hidden');
+      else menuCartoonsBtn.classList.add('is-hidden');
+    }
+
     for (var i = 0; i < menuItems.length; i++) {
-      if (i === state.menuIndex) menuItems[i].classList.add('is-focused');
+      var mMode = menuItems[i].getAttribute('data-mode');
+      if (mMode === modes[state.menuIndex]) menuItems[i].classList.add('is-focused');
       else menuItems[i].classList.remove('is-focused');
     }
+
     for (var j = 0; j < heroPhotos.length; j++) {
       if (j === state.menuIndex) heroPhotos[j].classList.add('is-visible');
       else heroPhotos[j].classList.remove('is-visible');
     }
-    for (var k = 0; k < MODES.length; k++) {
-      var m = MODES[k];
-      var total = state.totals[m];
-      var cur = state.rounds[m];
-      countEls[m].textContent = cur > 1 ? total + ' · на ' + cur : String(total);
+
+    var allModes = ['films', 'music', 'cartoons'];
+    for (var k = 0; k < allModes.length; k++) {
+      var m = allModes[k];
+      var total = getPackTotal(state.packId, m);
+      var cur = currentRound(m);
+      if (countEls[m]) {
+        countEls[m].textContent = cur > 1 ? total + ' · на ' + cur : String(total);
+      }
     }
   }
 
   function getVisualList() {
-    return state.mode === 'cartoons' ? DATA.cartoons : DATA.movies;
+    var pk = getPack();
+    return state.mode === 'cartoons' ? pk.cartoons : pk.movies;
   }
 
   function renderFilm() {
+    var pk = getPack();
     app.setAttribute('data-accent', state.mode);
+    var layout = state.mode === 'films' && pk.movieLayout === 'landscape' ? 'landscape' : 'portrait';
+    filmStage.setAttribute('data-layout', layout);
+
     var list = getVisualList();
-    var idx = state.rounds[state.mode] - 1;
+    var idx = currentRound(state.mode) - 1;
     var item = list[idx];
     var nextItem = list[idx + 1];
 
@@ -493,11 +590,26 @@
 
     hintWords.innerHTML = '';
     var maxWordLen = 0;
+    var totalLetters = 0;
     for (var w = 0; w < item.hint.length; w++) {
-      if (item.hint[w].length > maxWordLen) maxWordLen = item.hint[w].length;
+      var wLen = item.hint[w].length;
+      totalLetters += wLen;
+      if (wLen > maxWordLen) maxWordLen = wLen;
     }
-    if (maxWordLen >= 11 || item.hint.length >= 4) hintWords.classList.add('is-compact');
-    else hintWords.classList.remove('is-compact');
+
+    hintWords.classList.remove('is-medium');
+    hintWords.classList.remove('is-compact');
+    if (layout === 'landscape') {
+      if (maxWordLen >= 13 || totalLetters >= 22) {
+        hintWords.classList.add('is-compact');
+      } else if (maxWordLen >= 10 || totalLetters >= 16) {
+        hintWords.classList.add('is-medium');
+      }
+    } else {
+      if (maxWordLen >= 11 || item.hint.length >= 4) {
+        hintWords.classList.add('is-compact');
+      }
+    }
 
     for (var wi = 0; wi < item.hint.length; wi++) {
       var word = item.hint[wi];
@@ -513,6 +625,8 @@
     }
 
     answerTitle.textContent = item.title;
+    if (item.title.length >= 20) answerTitle.classList.add('is-long');
+    else answerTitle.classList.remove('is-long');
     answerYear.textContent = item.year;
 
     if (state.filmStep === 1) {
@@ -529,19 +643,20 @@
   }
 
   function renderMusic() {
+    var pk = getPack();
     app.setAttribute('data-accent', 'music');
-    var idx = state.rounds.music - 1;
-    var item = DATA.music[idx];
+    var idx = currentRound('music') - 1;
+    var item = pk.music[idx];
     var isAnswer = state.musicStep === 2;
 
     musicStage.setAttribute('data-step', String(state.musicStep));
-    musicRoundNum.textContent = item.num + ' / ' + DATA.music.length;
+    musicRoundNum.textContent = item.num + ' / ' + pk.music.length;
     vinylNum.textContent = pad2(item.num);
 
     if (isAnswer) {
       musicHeading.textContent = item.title;
       musicArtist.textContent = item.artist;
-      musicCueLeft.textContent = idx + 1 < DATA.music.length ? 'OK пауза · → следующий трек' : 'OK пауза · → финиш';
+      musicCueLeft.textContent = idx + 1 < pk.music.length ? 'OK пауза · → следующий трек' : 'OK пауза · → финиш';
       playTrackSrc(item.a);
     } else {
       musicHeading.textContent = 'Угадай мелодию';
@@ -559,7 +674,7 @@
       cartoons: 'Все мультики пройдены!',
     };
     doneTitle.textContent = titles[state.mode];
-    state.rounds[state.mode] = 1;
+    setCurrentRound(1, state.mode);
     saveProgress();
     setScreen('done');
     sfx.reveal();
@@ -572,17 +687,22 @@
   function openJumpDrawer() {
     if (state.screen !== 'film' && state.screen !== 'music') return;
     state.jumpOpen = true;
-    state.jumpFocus = state.rounds[state.mode];
-    var total = state.totals[state.mode];
+    var curNum = currentRound(state.mode);
+    state.jumpFocus = curNum;
+    var total = getPackTotal(state.packId, state.mode);
+    state.jumpCols = total > 30 ? 15 : 10;
+
     jumpTitle.textContent = MODE_LABELS[state.mode] + ' · выбор номера';
     jumpGrid.innerHTML = '';
+    if (total > 30) jumpGrid.classList.add('is-wide');
+    else jumpGrid.classList.remove('is-wide');
 
     for (var i = 1; i <= total; i++) {
       (function (num) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'jump-cell';
-        if (num === state.rounds[state.mode]) btn.classList.add('is-current');
+        if (num === curNum) btn.classList.add('is-current');
         if (num === state.jumpFocus) btn.classList.add('is-focused');
         btn.textContent = String(num);
         btn.addEventListener('click', function () {
@@ -614,7 +734,7 @@
   }
 
   function confirmJump() {
-    state.rounds[state.mode] = state.jumpFocus;
+    setCurrentRound(state.jumpFocus, state.mode);
     saveProgress();
     closeJumpDrawer(false);
     if (state.mode === 'music') {
@@ -686,7 +806,8 @@
     unlockAudio();
 
     if (state.jumpOpen) {
-      var totalJ = state.totals[state.mode];
+      var totalJ = getPackTotal(state.packId, state.mode);
+      var cols = state.jumpCols || 10;
       if (action === 'Back') {
         closeJumpDrawer(true);
       } else if (action === 'Right') {
@@ -698,16 +819,16 @@
         updateJumpFocus();
         if (state.screen !== 'music' || audioEl.paused) sfx.tick(-1);
       } else if (action === 'Down') {
-        if (state.jumpFocus + 10 <= totalJ) {
-          state.jumpFocus += 10;
+        if (state.jumpFocus + cols <= totalJ) {
+          state.jumpFocus += cols;
           updateJumpFocus();
           if (state.screen !== 'music' || audioEl.paused) sfx.tick(0);
         } else {
           closeJumpDrawer(true);
         }
       } else if (action === 'Up') {
-        if (state.jumpFocus - 10 >= 1) {
-          state.jumpFocus -= 10;
+        if (state.jumpFocus - cols >= 1) {
+          state.jumpFocus -= cols;
           updateJumpFocus();
           if (state.screen !== 'music' || audioEl.paused) sfx.tick(0);
         }
@@ -718,16 +839,21 @@
     }
 
     if (state.screen === 'menu') {
+      var modes = getPackModes();
       if (action === 'Down') {
-        state.menuIndex = (state.menuIndex + 1) % MODES.length;
+        state.menuIndex = (state.menuIndex + 1) % modes.length;
         renderMenu();
         sfx.tick(state.menuIndex);
       } else if (action === 'Up') {
-        state.menuIndex = (state.menuIndex + MODES.length - 1) % MODES.length;
+        state.menuIndex = (state.menuIndex + modes.length - 1) % modes.length;
         renderMenu();
         sfx.tick(state.menuIndex);
-      } else if (action === 'OK' || action === 'Right') {
-        enterMode(MODES[state.menuIndex]);
+      } else if (action === 'Right') {
+        switchPack(1);
+      } else if (action === 'Left') {
+        switchPack(-1);
+      } else if (action === 'OK') {
+        enterMode(modes[state.menuIndex]);
       } else if (action === 'Back') {
         if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === 'function') {
           window.AndroidBridge.exitApp();
@@ -744,7 +870,8 @@
     }
 
     if (state.screen === 'film') {
-      var totalF = state.totals[state.mode];
+      var totalF = getPackTotal(state.packId, state.mode);
+      var curF = currentRound(state.mode);
       if (action === 'Back') {
         returnToMenu();
       } else if (action === 'Up') {
@@ -759,8 +886,8 @@
           sfx.reveal();
           triggerBurst();
           renderFilm();
-        } else if (state.rounds[state.mode] < totalF) {
-          state.rounds[state.mode] += 1;
+        } else if (curF < totalF) {
+          setCurrentRound(curF + 1, state.mode);
           state.filmStep = 1;
           saveProgress();
           sfx.tick(2);
@@ -773,8 +900,8 @@
           state.filmStep -= 1;
           sfx.back();
           renderFilm();
-        } else if (state.rounds[state.mode] > 1) {
-          state.rounds[state.mode] -= 1;
+        } else if (curF > 1) {
+          setCurrentRound(curF - 1, state.mode);
           state.filmStep = 1;
           saveProgress();
           sfx.tick(-1);
@@ -785,7 +912,9 @@
     }
 
     if (state.screen === 'music') {
-      var totalM = state.totals.music;
+      var pkM = getPack();
+      var totalM = pkM.music.length;
+      var curM = currentRound('music');
       if (action === 'Back') {
         returnToMenu();
       } else if (action === 'Up') {
@@ -793,7 +922,7 @@
       } else if (action === 'OK' || action === 'PlayPause') {
         musicActionBtn.classList.add('is-pressed');
         setTimeout(function () { musicActionBtn.classList.remove('is-pressed'); }, 130);
-        var item = DATA.music[state.rounds.music - 1];
+        var item = pkM.music[curM - 1];
         if (state.musicStep === 1) {
           playTrackSrc(item.q);
         } else if (audioEl.paused || audioEl.ended) {
@@ -810,8 +939,8 @@
           state.musicStep = 2;
           triggerBurst();
           renderMusic();
-        } else if (state.rounds.music < totalM) {
-          state.rounds.music += 1;
+        } else if (curM < totalM) {
+          setCurrentRound(curM + 1, 'music');
           state.musicStep = 1;
           saveProgress();
           renderMusic();
@@ -822,8 +951,8 @@
         if (state.musicStep === 2) {
           state.musicStep = 1;
           renderMusic();
-        } else if (state.rounds.music > 1) {
-          state.rounds.music -= 1;
+        } else if (curM > 1) {
+          setCurrentRound(curM - 1, 'music');
           state.musicStep = 1;
           saveProgress();
           renderMusic();
@@ -859,18 +988,32 @@
     handleAction(action);
   });
 
+  if (packSwitcher) {
+    packSwitcher.addEventListener('click', function () {
+      switchPack(1);
+    });
+  }
+
   for (var mIdx = 0; mIdx < menuItems.length; mIdx++) {
     (function (i) {
       menuItems[i].addEventListener('mouseenter', function () {
-        if (state.menuIndex !== i) {
-          state.menuIndex = i;
+        var modes = getPackModes();
+        var mMode = menuItems[i].getAttribute('data-mode');
+        var pos = modes.indexOf(mMode);
+        if (pos >= 0 && state.menuIndex !== pos) {
+          state.menuIndex = pos;
           renderMenu();
         }
       });
       menuItems[i].addEventListener('click', function () {
-        state.menuIndex = i;
-        renderMenu();
-        handleAction('OK');
+        var modes = getPackModes();
+        var mMode = menuItems[i].getAttribute('data-mode');
+        var pos = modes.indexOf(mMode);
+        if (pos >= 0) {
+          state.menuIndex = pos;
+          renderMenu();
+          handleAction('OK');
+        }
       });
     })(mIdx);
   }

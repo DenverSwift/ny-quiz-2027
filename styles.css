@@ -100,6 +100,12 @@ body {
   justify-content: space-between;
 }
 
+.menu-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .menu-brand {
   display: flex;
   align-items: center;
@@ -117,6 +123,62 @@ body {
   margin-right: 1.1rem;
   color: #F6B93B;
   flex-shrink: 0;
+}
+
+.pack-switcher {
+  margin-top: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.55rem 1.3rem;
+  border-radius: 999px;
+  background: rgba(19, 42, 34, 0.07);
+  border: 1px solid rgba(19, 42, 34, 0.12);
+  color: #132A22;
+  font-size: 1.55rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 140ms ease;
+}
+
+.pack-switcher:active {
+  -webkit-transform: scale(0.97);
+  transform: scale(0.97);
+}
+
+.tv-app[data-pack="p1"] .pack-switcher {
+  background: rgba(246, 185, 59, 0.18);
+  border-color: rgba(201, 42, 46, 0.22);
+}
+
+.pack-arrow {
+  font-size: 1.8rem;
+  line-height: 1;
+  color: #C92A2E;
+  font-weight: 700;
+}
+
+.pack-arrow:first-child { margin-right: 0.75rem; }
+.pack-arrow:last-child { margin-left: 0.75rem; }
+
+.pack-name {
+  font-weight: 700;
+  color: #132A22;
+}
+
+.pack-sep {
+  margin: 0 0.55rem;
+  color: rgba(19, 42, 34, 0.35);
+}
+
+.pack-sub {
+  font-family: 'Brygada 1918', Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  color: rgba(19, 42, 34, 0.72);
+}
+
+.menu-item.is-hidden {
+  display: none;
 }
 
 .menu-list {
@@ -412,6 +474,8 @@ body {
 
 .art-img.art-poster {
   opacity: 0;
+  object-fit: contain;
+  background: #161d1b;
   -webkit-transform: scale(1.03);
   transform: scale(1.03);
 }
@@ -421,6 +485,135 @@ body {
   opacity: 1;
   -webkit-transform: scale(1);
   transform: scale(1);
+}
+
+/* =========================================================
+   PACK 2 LANDSCAPE LAYOUT (Small & Dim TV Optimization)
+   Step 1: Giant 3:2 bright horizontal rebus (~68% width x 80% height)
+   Step 2: Photo glides up + extra-large full-width scrambled letter tiles below
+   Step 3: Portrait theatrical poster on left + huge bold title on right
+   ========================================================= */
+.film-stage[data-layout="landscape"] .film-art-slot {
+  top: 50.8%;
+  left: 50%;
+  width: 67.5rem;
+  height: 45.0rem;
+  margin-left: -33.75rem;
+  margin-top: -22.5rem;
+  transition: transform 280ms cubic-bezier(0.23, 1, 0.32, 1), width 240ms cubic-bezier(0.23, 1, 0.32, 1), height 240ms cubic-bezier(0.23, 1, 0.32, 1), margin 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.film-stage[data-layout="landscape"][data-step="2"] .film-art-slot {
+  -webkit-transform: translate3d(0, -10.7rem, 0) scale(0.62);
+  transform: translate3d(0, -10.7rem, 0) scale(0.62);
+}
+
+.film-stage[data-layout="landscape"][data-step="3"] .film-art-slot {
+  width: 28.6rem;
+  height: 42.9rem;
+  margin-left: -14.3rem;
+  margin-top: -21.45rem;
+  -webkit-transform: translate3d(-30.5rem, 0, 0);
+  transform: translate3d(-30.5rem, 0, 0);
+}
+
+.film-stage[data-layout="landscape"][data-step="2"] .film-side {
+  top: auto;
+  bottom: 5.2rem;
+  left: 4.5rem;
+  right: 4.5rem;
+  width: auto;
+  height: 17.8rem;
+  -webkit-transform: none;
+  transform: none;
+}
+
+.film-stage[data-layout="landscape"] .hint-panel {
+  top: 50%;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  -webkit-transform: translateY(-50%) translateY(1.6rem);
+  transform: translateY(-50%) translateY(1.6rem);
+}
+
+.film-stage[data-layout="landscape"][data-step="2"] .hint-panel {
+  -webkit-transform: translateY(-50%);
+  transform: translateY(-50%);
+}
+
+.film-stage[data-layout="landscape"] .hint-words {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.film-stage[data-layout="landscape"] .hint-row {
+  flex-wrap: nowrap;
+  margin: 0 1.5rem 1.05rem;
+}
+
+.film-stage[data-layout="landscape"] .hint-row:last-child {
+  margin-bottom: 1.05rem;
+}
+
+.film-stage[data-layout="landscape"] .letter-tile {
+  width: 4.65rem;
+  height: 5.35rem;
+  margin-right: 0.62rem;
+  margin-bottom: 0;
+  border-radius: 0.85rem;
+  border-bottom-width: 0.44rem;
+  font-size: 3.1rem;
+}
+
+.film-stage[data-layout="landscape"] .letter-tile:last-child {
+  margin-right: 0;
+}
+
+.film-stage[data-layout="landscape"] .hint-words.is-medium .hint-row {
+  margin: 0 1.25rem 0.9rem;
+}
+
+.film-stage[data-layout="landscape"] .hint-words.is-medium .letter-tile {
+  width: 4.15rem;
+  height: 4.8rem;
+  margin-right: 0.52rem;
+  font-size: 2.7rem;
+}
+
+.film-stage[data-layout="landscape"] .hint-words.is-compact .hint-row {
+  margin: 0 1.1rem 0.8rem;
+}
+
+.film-stage[data-layout="landscape"] .hint-words.is-compact .letter-tile {
+  width: 3.7rem;
+  height: 4.3rem;
+  margin-right: 0.44rem;
+  font-size: 2.35rem;
+}
+
+.film-stage[data-layout="landscape"] .hint-caption {
+  margin-top: 0.4rem;
+  font-size: 1.75rem;
+  text-align: center;
+}
+
+.film-stage[data-layout="landscape"] .answer-title {
+  font-size: 4.35rem;
+  line-height: 1.13;
+}
+
+.film-stage[data-layout="landscape"] .answer-title.is-long {
+  font-size: 3.55rem;
+}
+
+.film-stage[data-layout="landscape"] .answer-year {
+  font-size: 2.9rem;
 }
 
 .film-side {
@@ -664,21 +857,21 @@ body {
 
 .music-heading {
   font-family: 'Unbounded', 'Onest', sans-serif;
-  font-size: 3.55rem;
+  font-size: 3.85rem;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.14;
   letter-spacing: -0.02em;
   color: #FFFDF7;
 }
 
 .music-artist {
-  margin-top: 1.1rem;
+  margin-top: 1.15rem;
   font-family: 'Brygada 1918', Georgia, serif;
   font-style: italic;
   font-weight: 600;
-  font-size: 2.6rem;
+  font-size: 2.8rem;
   color: #FFD464;
-  min-height: 3.2rem;
+  min-height: 3.4rem;
 }
 
 .music-progress-wrap {
@@ -924,6 +1117,17 @@ body {
   transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease, color 120ms ease;
 }
 
+.jump-grid.is-wide {
+  margin: -0.25rem;
+}
+
+.jump-grid.is-wide .jump-cell {
+  width: calc(6.6666% - 0.5rem);
+  height: 3.45rem;
+  margin: 0.25rem;
+  font-size: 1.52rem;
+}
+
 .jump-cell.is-current::after {
   content: "";
   position: absolute;
@@ -936,8 +1140,30 @@ body {
   background: #C92A2E;
 }
 
-.tv-app[data-accent="music"] .jump-cell.is-current::after { background: #136646; }
-.tv-app[data-accent="cartoons"] .jump-cell.is-current::after { background: #E5631E; }
+.tv-app[data-accent="music"] .jump-grid.is-wide {
+  margin: -0.25rem;
+}
+
+.jump-grid.is-wide .jump-cell {
+  width: calc(6.6666% - 0.5rem);
+  height: 3.45rem;
+  margin: 0.25rem;
+  font-size: 1.52rem;
+}
+
+.jump-cell.is-current::after { background: #136646; }
+.tv-app[data-accent="cartoons"] .jump-grid.is-wide {
+  margin: -0.25rem;
+}
+
+.jump-grid.is-wide .jump-cell {
+  width: calc(6.6666% - 0.5rem);
+  height: 3.45rem;
+  margin: 0.25rem;
+  font-size: 1.52rem;
+}
+
+.jump-cell.is-current::after { background: #E5631E; }
 
 .jump-cell.is-focused {
   background: #C92A2E;
